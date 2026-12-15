@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b0b0b">
+<title>Prompteur</title>
+<meta name="description" content="Prompteur qui défile tout seul en suivant ta voix.">
+<style>
+:root{--bg:#0b0b0b;--ink:#f4f4f4;--dim:#6d6d6d;--acc:#b8f5d0;--bar:#161616;--fs:40px;color-scheme:dark}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:17px/1.5 -apple-system,system-ui,"Segoe UI",Roboto,sans-serif;overflow:hidden}
+button,select,input,textarea{font:inherit;color:inherit}
+button{background:#262626;border:0;border-radius:12px;min-height:44px;min-width:44px;padding:0 14px;cursor:pointer}
+button:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+button.main{background:var(--acc);color:#0b0b0b;font-weight:700;min-width:120px}
+button.main.on{background:#ff5a5a;color:#fff}
+select{background:#262626;border:0;border-radius:12px;min-height:44px;padding:0 10px;font-size:16px}
+.view{position:fixed;inset:0;display:none;flex-direction:column}
+.view.show{display:flex}
+
+/* Liste des textes */
+#home{padding:calc(16px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom));overflow:auto;display:none}
+#home.show{display:block}
+h1{font-size:34px;line-height:1.05;margin:8px 0 4px}
+.sub{color:#a8a8a8;margin:0 0 20px}
+.item{display:flex;gap:8px;align-items:center;background:var(--bar);border-radius:14px;padding:12px;margin-bottom:10px}
+.item .t{flex:1;cursor:pointer}
+.item .t b{display:block;font-size:17px}
+.item .t span{color:#9a9a9a;font-size:14px}
+.new{width:100%;background:var(--acc);color:#0b0b0b;font-weight:700;margin-bottom:18px}
+.warn{background:#3a2a10;color:#ffd79a;border-radius:12px;padding:12px;font-size:15px;margin-bottom:16px;display:none}
+
+/* Éditeur */
+#edit{padding:calc(12px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom));gap:10px}
+#title{background:var(--bar);border:0;border-radius:12px;padding:12px;font-size:18px;font-weight:700}
+#text{flex:1;background:var(--bar);border:0;border-radius:12px;padding:12px;font-size:16px;line-height:1.5;resize:none}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.row .grow{flex:1}
+
+/* Prompteur */
+#read{background:var(--bg)}
+#scroller{flex:1;overflow-y:auto;overscroll-behavior:contain;position:relative}
+#script{font-size:var(--fs);line-height:1.35;font-weight:600;padding:32vh 6vw 70vh;max-width:1100px;margin:0 auto;white-space:pre-wrap;word-wrap:break-word}
+#script.mirror{transform:scaleX(-1)}
+#script span{transition:color .15s}
+#script span.done{color:var(--dim)}
+#script span.cur{color:var(--acc)}
+#line{position:fixed;left:0;right:0;top:30vh;height:0;border-top:2px dashed #ffffff22;pointer-events:none}
+#line::before{content:"";position:absolute;left:4px;top:-9px;border:8px solid transparent;border-left:12px solid var(--acc)}
+#bar{display:flex;gap:8px;align-items:center;justify-content:space-between;background:var(--bar);padding:10px 12px calc(10px + env(safe-area-inset-bottom));flex-wrap:wrap}
+#bar .grp{display:flex;gap:6px;align-items:center}
+#status{font-size:13px;color:#a8a8a8;text-align:center;width:100%;min-height:18px}
+#status.err{color:#ff8a8a}
+#heard{position:fixed;left:0;right:0;top:calc(8px + env(safe-area-inset-top));text-align:center;font-size:13px;color:#888;pointer-events:none;padding:0 12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#read.hidebar #bar{display:none}
+@media (prefers-reduced-motion:reduce){#script span{transition:none}}
+</style>
+</head>
+<body>
+
+<!-- Accueil : liste des textes -->
+<section id="home" class="view show">
+  <h1>Prompteur</h1>
+  <p class="sub">Le texte défile quand tu parles.</p>
+  <div id="warn" class="warn"></div>
+  <button class="new" id="newBtn">+ Nouveau texte</button>
+  <div id="list"></div>
+</section>
+
+<!-- Éditeur -->
+<section id="edit" class="view">
+  <input id="title" placeholder="Titre (ex. Midterm CM3010)" autocomplete="off">
+  <textarea id="text" placeholder="Colle ou écris ton texte ici…"></textarea>
+  <div class="row">
+    <button id="backBtn">← Retour</button>
+    <button id="delBtn">Supprimer</button>
+    <span class="grow"></span>
+    <button class="main" id="goBtn">Lire ▶</button>
+  </div>
+</section>
+
+<!-- Lecture -->
+<section id="read" class="view">
+  <div id="scroller"><div id="script"></div></div>
+  <div id="line"></div>
+  <div id="heard"></div>
+  <div id="bar">
+    <div id="status"></div>
+    <div class="grp">
+      <button id="exitBtn" aria-label="Retour">✕</button>
+      <button id="topBtn" aria-label="Revenir au début">⤒</button>
+    </div>
+    <button class="main" id="micBtn">▶ Démarrer</button>
+    <div class="grp">
+      <button id="smallBtn" aria-label="Texte plus petit">A−</button>
+      <button id="bigBtn" aria-label="Texte plus grand">A+</button>
+      <button id="mirBtn" aria-label="Miroir">⇋</button>
+      <select id="lang" aria-label="Langue">
+        <option value="auto">Auto</option>
+        <option value="fr-FR">FR</option>
+        <option value="en-GB">EN</option>
+      </select>
+    </div>
+  </div>
+</section>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const KEY = 'prompteur.v1';
+const store = (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {} } catch { return {} } })();
+store.scripts ??= [];
+store.fs ??= 40;
+store.mirror ??= false;
+store.lang ??= 'auto';
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(store)) } catch {} };
+
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+if (!SR) {
+  $('warn').style.display = 'block';
+  $('warn').textContent = "Ce navigateur ne fait pas la reconnaissance vocale. Sur iPhone, ouvre la page dans Safari ; sur Android, dans Chrome.";
+}
+
+/* ---------- Écrans ---------- */
+let current = null; // texte ouvert
+function show(id) {
+  for (const v of document.querySelectorAll('.view')) v.classList.toggle('show', v.id === id);
+}
+function renderList() {
+  const l = $('list');
+  l.innerHTML = '';
+  if (!store.scripts.length) {
+    l.innerHTML = '<p class="sub">Aucun texte pour l’instant.</p>';
+    return;
+  }
+  for (const s of [...store.scripts].sort((a, b) => b.updated - a.updated)) {
+    const d = document.createElement('div');
+    d.className = 'item';
+    const t = document.createElement('div');
+    t.className = 't';
+    const b = document.createElement('b'); b.textContent = s.title || 'Sans titre';
+    const sp = document.createElement('span');
+    const n = (s.text.match(/\S+/g) || []).length;
+    sp.textContent = `${n} mots · ~${Math.max(1, Math.round(n / 140))} min`;
+    t.append(b, sp);
+    t.onclick = () => openEdit(s);
+    const go = document.createElement('button');
+    go.className = 'main'; go.textContent = 'Lire ▶'; go.style.minWidth = '90px';
+    go.onclick = () => openRead(s);
+    d.append(t, go);
+    l.append(d);
+  }
+}
+function openEdit(s) {
+  current = s;
+  $('title').value = s.title;
+  $('text').value = s.text;
+  $('delBtn').style.display = store.scripts.includes(s) ? '' : 'none';
+  show('edit');
+}
+function commitEdit() {
+  current.title = $('title').value.trim();
+  current.text = $('text').value;
+  current.updated = Date.now();
+  if (!store.scripts.includes(current) && current.text.trim()) store.scripts.push(current);
+  save();
+}
+$('newBtn').onclick = () => openEdit({ id: Date.now(), title: '', text: '', updated: Date.now(), pos: 0 });
+$('backBtn').onclick = () => { commitEdit(); renderList(); show('home'); };
+$('delBtn').onclick = () => {
+  if ($('delBtn').dataset.sure) {
+    store.scripts = store.scripts.filter(s => s !== current); save(); renderList(); show('home');
+  } else {
+    $('delBtn').dataset.sure = 1; $('delBtn').textContent = 'Sûr ?';
+    setTimeout(() => { delete $('delBtn').dataset.sure; $('delBtn').textContent = 'Supprimer'; }, 3000);
+  }
+};
+$('goBtn').onclick = () => { commitEdit(); if (current.text.trim()) openRead(current); };
+
+/* ---------- Mots du texte ---------- */
+// Normalise un mot pour comparer : minuscules, sans accents, sans ponctuation ni apostrophes.
+const norm = w => w.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]/g, '');
+let words = [];   // formes normalisées
+let spans = [];   // <span> de chaque mot
+let pos = 0;      // index du prochain mot à dire
+
+function buildScript(text) {
+  const box = $('script');
+  box.innerHTML = '';
+  words = []; spans = [];
+  for (const part of text.split(/(\s+)/)) {
+    if (!part) continue;
+    const n = norm(part);
+    if (/^\s+$/.test(part) || !n) { box.append(part); continue; }
+    const sp = document.createElement('span');
+    sp.textContent = part;
+    sp.dataset.i = words.length;
+    words.push(n); spans.push(sp);
+    box.append(sp);
+  }
+}
+
+/* ---------- Suivre la voix ---------- */
+function lev(a, b) {
+  if (Math.abs(a.length - b.length) > 1) return 2;
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++)
+    for (let j = 1; j <= b.length; j++)
+      d[i][j] = Math.min(d[i-1][j] + 1, d[i][j-1] + 1, d[i-1][j-1] + (a[i-1] === b[j-1] ? 0 : 1));
+  return d[a.length][b.length];
+}
+function same(a, b) {
+  if (a === b) return true;
+  const m = Math.min(a.length, b.length);
+  if (m >= 4 && (a.startsWith(b) || b.startsWith(a))) return true;
+  return m >= 4 && lev(a, b) <= 1;
+}
+const weight = w => w.length <= 2 ? 0.5 : 1;
+
+// Plus longue sous-suite commune (pondérée) entre les derniers mots entendus
+// et les mots du texte qui finissent en j, avec le dernier mot entendu = mot j.
+function scoreAt(heard, j) {
+  const m = heard.length;
+  if (!same(heard[m-1], words[j])) return 0;
+  const seg = words.slice(Math.max(0, j - m - 2), j + 1);
+  const n = seg.length;
+  const d = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
+  for (let i = 1; i <= m; i++)
+    for (let k = 1; k <= n; k++)
+      d[i][k] = same(heard[i-1], seg[k-1]) ? d[i-1][k-1] + weight(seg[k-1]) : Math.max(d[i-1][k], d[i][k-1]);
+  return d[m][n];
+}
+
+function locate(heardText) {
+  const heard = heardText.split(/\s+/).map(norm).filter(Boolean).slice(-6);
+  if (!heard.length || !words.length) return;
+  let best = -1, bestScore = 0;
+  const from = Math.max(0, pos - 4), to = Math.min(words.length - 1, pos + 35);
+  for (let j = from; j <= to; j++) {
+    const s = scoreAt(heard, j);
+    // à score égal, on préfère le plus proche de la position actuelle
+    if (s > bestScore || (s === bestScore && s > 0 && Math.abs(j - pos) < Math.abs(best - pos))) { best = j; bestScore = s; }
+  }
+  if (best < 0) return;
+  const near = best >= pos - 1 && best <= pos + 3;
+  const ok = bestScore >= 2 || (near && bestScore >= 1 && words[best].length >= 3);
+  if (!ok) return;
+  if (best + 1 < pos && bestScore < 3) return; // on ne recule que si on est sûr
+  setPos(best + 1);
+}
+
+function setPos(p) {
+  p = Math.max(0, Math.min(words.length, p));
+  const lo = Math.min(p, pos), hi = Math.max(p, pos);
+  for (let i = lo; i < hi && i < spans.length; i++) spans[i].classList.toggle('done', i < p);
+  spans[pos]?.classList.remove('cur');
+  pos = p;
+  spans[pos]?.classList.add('cur');
+  if (current) { current.pos = pos; saveSoon(); }
+  aim();
+}
+let saveT;
+const saveSoon = () => { clearTimeout(saveT); saveT = setTimeout(save, 800); };
+
+/* ---------- Défilement doux ---------- */
+const scroller = $('scroller');
+let target = 0, anim = 0, userScroll = 0;
+function aim() {
+  const el = spans[Math.min(pos, spans.length - 1)];
+  if (!el) return;
+  const r = el.getBoundingClientRect(), s = scroller.getBoundingClientRect();
+  target = scroller.scrollTop + r.top - s.top - scroller.clientHeight * 0.30 + r.height * 0.1;
+  if (!anim) anim = requestAnimationFrame(step);
+}
+function step() {
+  anim = 0;
+  if (Date.now() - userScroll < 1500) return; // la personne fait défiler à la main
+  const cur = scroller.scrollTop, diff = target - cur;
+  if (Math.abs(diff) < 1) { scroller.scrollTop = target; return; }
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  scroller.scrollTop = reduce ? target : cur + diff * 0.12;
+  anim = requestAnimationFrame(step);
+}
+for (const ev of ['touchmove', 'wheel']) scroller.addEventListener(ev, () => { userScroll = Date.now(); }, { passive: true });
+
+// Toucher un mot = repartir de ce mot
+$('script').addEventListener('click', e => {
+  const i = e.target.dataset?.i;
+  if (i !== undefined) { userScroll = 0; setPos(+i); }
+});
+
+/* ---------- Réglages ---------- */
+function applyLook() {
+  document.documentElement.style.setProperty('--fs', store.fs + 'px');
+  $('script').classList.toggle('mirror', store.mirror);
+  $('lang').value = store.lang;
+}
+$('smallBtn').onclick = () => { store.fs = Math.max(20, store.fs - 4); applyLook(); save(); aim(); };
+$('bigBtn').onclick = () => { store.fs = Math.min(90, store.fs + 4); applyLook(); save(); aim(); };
+$('mirBtn').onclick = () => { store.mirror = !store.mirror; applyLook(); save(); };
+$('lang').onchange = () => { store.lang = $('lang').value; save(); if (listening) { stopMic(); startMic(); } };
+$('topBtn').onclick = () => { userScroll = 0; setPos(0); };
+
+function guessLang(text) {
+  const t = ' ' + text.toLowerCase() + ' ';
+  const c = re => (t.match(re) || []).length;
+  const fr = c(/ (le|la|les|des|est|et|une|que|pour|dans|du) /g);
+  const en = c(/ (the|and|is|of|to|that|for|in|this|with) /g);
+  return fr > en ? 'fr-FR' : 'en-GB';
+}
+
+/* ---------- Micro ---------- */
+let rec = null, listening = false, lock = null;
+function status(msg, err) { $('status').textContent = msg; $('status').classList.toggle('err', !!err); }
+
+function startMic() {
+  if (!SR) { status("Reconnaissance vocale indisponible dans ce navigateur.", true); return; }
+  listening = true;
+  $('micBtn').textContent = '⏸ Pause'; $('micBtn').classList.add('on');
+  $('read').classList.add('live');
+  const lang = store.lang === 'auto' ? guessLang(current.text) : store.lang;
+  status(`J’écoute (${lang.slice(0, 2).toUpperCase()})… commence à lire.`);
+  rec = new SR();
+  rec.lang = lang;
+  rec.continuous = true;
+  rec.interimResults = true;
+  rec.maxAlternatives = 1;
+  rec.onresult = e => {
+    let txt = '';
+    for (let i = 0; i < e.results.length; i++) txt += ' ' + e.results[i][0].transcript;
+    $('heard').textContent = txt.trim().split(/\s+/).slice(-8).join(' ');
+    locate(txt);
+  };
+  rec.onerror = e => {
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+      status("Micro refusé. Autorise le micro pour ce site (et active Siri/Dictée sur iPhone).", true);
+      stopMic();
+    } else if (e.error !== 'no-speech' && e.error !== 'aborted') {
+      status('Souci micro : ' + e.error + '. Je relance…', true);
+    }
+  };
+  // Le téléphone coupe l'écoute après un silence : on relance tant qu'on est en lecture.
+  rec.onend = () => { if (listening) setTimeout(() => { if (listening) try { rec.start() } catch {} }, 150); };
+  try { rec.start() } catch (e) { status('Impossible de démarrer le micro.', true); }
+  keepAwake();
+}
+function stopMic() {
+  listening = false;
+  $('micBtn').textContent = '▶ Démarrer'; $('micBtn').classList.remove('on');
+  if (rec) { rec.onend = null; try { rec.stop() } catch {} rec = null; }
+  $('heard').textContent = '';
+  if (!$('status').classList.contains('err')) status('En pause. Touche un mot pour repartir de là.');
+  lock?.release?.().catch(() => {}); lock = null;
+}
+async function keepAwake() {
+  try { lock = await navigator.wakeLock?.request('screen') } catch {}
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && listening) keepAwake(); });
+$('micBtn').onclick = () => listening ? stopMic() : startMic();
+
+function openRead(s) {
+  current = s;
+  buildScript(s.text);
+  applyLook();
+  show('read');
+  pos = 0;
+  setPos(Math.min(s.pos || 0, words.length));
+  scroller.scrollTop = target;
+  status(SR ? 'Touche Démarrer, puis lis ton texte. Touche un mot pour repartir de là.' : "Reconnaissance vocale indisponible : ouvre la page dans Safari (iPhone) ou Chrome (Android).", !SR);
+}
+$('exitBtn').onclick = () => { stopMic(); save(); renderList(); show('home'); };
+
+// Pour les tests : simuler ce que dit le micro.
+window.__feed = t => locate(t);
+window.__pos = () => pos;
+window.__open = (text) => openRead({ id: 0, title: 't', text, updated: 0, pos: 0 });
+
+renderList();
+applyLook();
+}
+</script>
+</body>
+</html>
